@@ -499,8 +499,6 @@ along with this software (see the LICENSE.md file). If not, see
             <parameter name="workEffortId"/>
             <parameter name="term"/>
             <parameter name="roleTypeId"/>
-            <parameter name="searchIndexName" default-value="mantle"/>
-            <parameter name="searchPartyDocType" default-value="MantleParty"/>
             <parameter name="pageIndex" type="Integer" default="0"/>
             <parameter name="pageSize" type="Integer" default="20"/>
             <parameter name="addOptional" type="Boolean" default="true"/>
@@ -544,39 +542,28 @@ along with this software (see the LICENSE.md file). If not, see
                         ec.web.sendJsonResponse(outList)
                     </script>
                 </then><else>
-                    <!-- NOTE: this code is very similar to the actions in the PartyForms.xml#searchPartyList transition -->
-                    <!-- if we have activeOrgId or filterOrgIds see if user has active org or user org filters -->
-                    <set field="activeOrgId" from="ec.user.context?.activeOrgId"/>
-                    <set field="filterOrgIds" from="ec.user.context?.filterOrgIds"/>
-                    <set field="findFilters" from="ec.artifactExecution.getFindFiltersForUser('mantle.party.Party')"/>
-                    <if condition="findFilters"><set field="entityFilterSetId" from="findFilters[0].entityFilterSetId"/></if>
-                    <!-- <log level="warn" message="Doing party search with activeOrgId ${activeOrgId} filterOrgIds ${filterOrgIds} entityFilterSetId ${entityFilterSetId}"/> -->
-
+                    <!-- reads the database (card #1342), like PartyForms.xml#searchPartyList:
+                         each word must match the party's ID, organization name, first or last name, ignoring case; the
+                         Party row filters apply to the find on their own -->
+                    <set field="roleTypeIdList" from="roleTypeId ? roleTypeId.toString().split(',')*.trim().findAll { it } : null"/>
                     <script><![CDATA[
-                        StringBuilder termSb = new StringBuilder('(')
-                        if (term.contains('*')) termSb.append(term)
-                        else term.split(' ').each({ termSb.append(it).append('* ') })
-                        termSb.append(')')
-
-                        if (roleTypeId) termSb.append(' AND roles.roleTypeId:(').append(roleTypeId.replaceAll(/,/, ' OR ')).append(')')
-                        termSb.append(' AND (NOT disabled:Y)')
-
-                        if ('MANTLE_USER_ORG'.equals(entityFilterSetId)) {
-                            termSb.append(' AND ownerPartyId:(' + (filterOrgIds ? filterOrgIds.join(' OR ') + ' OR ' : '') + '_NA_)')
-                        } else if ('MANTLE_ACTIVE_ORG'.equals(entityFilterSetId) && activeOrgId) {
-                            termSb.append(' AND ownerPartyId:(' + activeOrgId + ' OR _NA_)')
-                        }
-                    ]]></script>
-                    <!-- <log level="warn" message="Doing party search with queryString [${termSb.toString()}], indexName:${indexName}, documentType:${documentType}"/> -->
-                    <service-call name="org.moqui.search.SearchServices.search#DataDocuments" out-map="context"
-                            in-map="[queryString:termSb.toString(), indexName:searchIndexName, documentType:searchPartyDocType]"/>
-                    <!-- <log level="warn" message="Got party search results: ${documentList}"/> -->
-                    <script>
+                        def EntityCondition = org.moqui.entity.EntityCondition
+                        def cf = ec.entity.conditionFactory
+                        def ef = ec.entity.find(roleTypeIdList ? "mantle.party.PartyDetailAndRole" : "mantle.party.PartyDetail")
+                        if (roleTypeIdList) ef.condition("roleTypeId", EntityCondition.IN, roleTypeIdList)
+                        ef.condition(cf.makeCondition([cf.makeCondition("disabled", EntityCondition.EQUALS, null),
+                                cf.makeCondition("disabled", EntityCondition.NOT_EQUAL, "Y")], EntityCondition.OR))
+                        for (String word in term.toString().replace('*', ' ').trim().split(/\s+/).findAll { it })
+                            ef.condition(cf.makeCondition(["partyId", "pseudoId", "organizationName", "firstName", "lastName"].collect {
+                                cf.makeCondition(it, EntityCondition.LIKE, "%" + word + "%").ignoreCase() }, EntityCondition.OR))
+                        ef.selectFields(["partyId", "pseudoId", "organizationName", "firstName", "lastName"])
+                                .orderBy(["^organizationName", "^lastName", "^firstName", "partyId"]).offset(pageIndex * pageSize).limit(pageSize)
                         def outList = []
-                        for (document in documentList) outList.add([partyId:document._id, name:ec.resource.expand("PartyNameTemplate", "", document)])
+                        Set seenIds = new HashSet()
+                        for (party in ef.list()) if (seenIds.add(party.partyId))
+                            outList.add([partyId:party.partyId, name:ec.resource.expand("PartyNameTemplate", "", party)])
                         ec.web.sendJsonResponse(outList)
-                    </script>
-                    <!-- <log level="warn" message="Got party search outList: ${outList}"/> -->
+                    ]]></script>
                 </else></if>
             </else></if>
         </actions>
