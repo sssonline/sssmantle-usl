@@ -1593,9 +1593,14 @@ along with this software (see the LICENSE.md file). If not, see
                 <if condition="orderItem != null">
                     <if condition="orderPart == null"><set field="orderPart" from="orderItem.part"/></if>
 
-                    <if condition="orderPart.facilityId"><then>
-                        <if condition="asset.facilityId != orderPart.facilityId">
-                            <log message="AssetReservation ${assetReservationId} for OrderItem ${orderItem.orderId}:${orderItem.orderItemSeqId} is no longer valid for Asset ${asset.assetId} with facilityId ${asset.facilityId}, order part facilityId ${orderPart.facilityId}"/>
+                    <!-- SSS customization (card 1382): compare with the warehouse reserve#AssetForOrderItem reserves at (card 1295):
+                         a regular line's own Ship From (OrderItem.facilityId) when set, else the part's; a direct-ship line
+                         the part's. Comparing with the part's alone dropped a good reservation at the line's own warehouse and
+                         kept one on a tag moved to the part's. -->
+                    <set field="reserveFacilityId" from="(orderItem.facilityId &amp;&amp; orderItem.isDirectShip != 'Y') ? orderItem.facilityId : orderPart.facilityId"/>
+                    <if condition="reserveFacilityId"><then>
+                        <if condition="asset.facilityId != reserveFacilityId">
+                            <log message="AssetReservation ${assetReservationId} for OrderItem ${orderItem.orderId}:${orderItem.orderItemSeqId} is no longer valid for Asset ${asset.assetId} with facilityId ${asset.facilityId}, order line Ship From ${reserveFacilityId}"/>
                             <set field="reservationInvalid" from="true"/>
                         </if>
                     </then><else>
