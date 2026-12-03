@@ -320,53 +320,56 @@ along with this software (see the LICENSE.md file). If not, see
         <!-- #1360: buckets count DAYS PAST the chosen date (Due Date or Invoice Date) backward from today, so each
              invoice lands in the column its header names. With S0 = Current and Sk = Current + bucket1..bucketk:
              Current = date >= today - S0; period k = date BETWEEN today - Sk AND today - (S(k-1) + 1);
-             Remaining = date < today - S4. A NULL date matches no bucket (counted in the total only). -->
-        <!-- CURRENT: not yet past due beyond the Current days (date on or after today - Current) -->
+             Remaining = date < today - S4. A NULL date matches no bucket (counted in the total only).
+             agingCount = 'UNTIL' (the report's Count option, Days Until Due) mirrors every bucket forward from today:
+             Current = date <= today + S0 (everything past the date too); period k = date BETWEEN today + (S(k-1) + 1)
+             AND today + Sk; Remaining = date > today + S4. Any other agingCount is Days Past Due. -->
+        <!-- CURRENT: up to the Current days past the date (Days Past Due), or past and up to the Current days ahead (Days Until Due) -->
         <alias name="currentDue" type="currency-amount" function="sum">
             <complex-alias expression="${
-              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &gt;= ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' &gt;= ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &gt;= ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
+              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &lt;= ' : ' &gt;= ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + (agingCount == 'UNTIL' ? ' &lt;= ' : ' &gt;= ') + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + ((currentBucket ?: 0)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &lt;= ' : ' &gt;= ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
             }"/>
         </alias>
-        <!-- PERIOD 1: Current+1 .. Current+bucket1 days past the date -->
+        <!-- PERIOD 1: Current+1 .. Current+bucket1 days past, or ahead of, the date -->
         <alias name="period1" type="currency-amount" function="sum">
             <complex-alias expression="${
-              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0)) + 1) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0)) + 1) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0)) + 1) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
+              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0)) : (((currentBucket ?: 0)) + 1)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0)) : (((currentBucket ?: 0)) + 1)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0)) : (((currentBucket ?: 0)) + 1)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
             }"/>
         </alias>
-        <!-- PERIOD 2: next bucket2 days past -->
+        <!-- PERIOD 2: the next bucket2 days -->
         <alias name="period2" type="currency-amount" function="sum">
             <complex-alias expression="${
-              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
+              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
             }"/>
         </alias>
-        <!-- PERIOD 3: next bucket3 days past -->
+        <!-- PERIOD 3: the next bucket3 days -->
         <alias name="period3" type="currency-amount" function="sum">
             <complex-alias expression="${
-              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
+              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
             }"/>
         </alias>
-        <!-- PERIOD 4: next bucket4 days past -->
+        <!-- PERIOD 4: the next bucket4 days -->
         <alias name="period4" type="currency-amount" function="sum">
             <complex-alias expression="${
-              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
+              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
             }"/>
         </alias>
-        <!-- REMAINING: older than every bucket -->
+        <!-- REMAINING: beyond every bucket (older, or further ahead) -->
         <alias name="periodRemaining" type="currency-amount" function="sum">
             <complex-alias expression="${
-              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &lt; ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' &lt; ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
-              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &lt; ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
+              dbConfName == 'db2i' ? 'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &gt; ' : ' &lt; ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ' DAYS)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              dbConfName == 'h2' ? 'CASE WHEN ' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + (agingCount == 'UNTIL' ? ' &gt; ' : ' &lt; ') + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ', CURRENT_DATE)' + ' THEN INV.UNPAID_TOTAL ELSE 0 END' :
+              'CASE WHEN ' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &gt; ' : ' &lt; ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ')' + ' THEN INV.UNPAID_TOTAL ELSE 0 END'
             }"/>
         </alias>
 
@@ -421,79 +424,82 @@ along with this software (see the LICENSE.md file). If not, see
         <!-- #1360: buckets count DAYS PAST the chosen date (Due Date or Invoice Date) backward from today, so each
              invoice lands in the column its header names. With S0 = Current and Sk = Current + bucket1..bucketk:
              Current = date >= today - S0; period k = date BETWEEN today - Sk AND today - (S(k-1) + 1);
-             Remaining = date < today - S4. A NULL date matches no bucket (counted in the total only). -->
-        <!-- CURRENT: not yet past due beyond the Current days (date on or after today - Current) -->
+             Remaining = date < today - S4. A NULL date matches no bucket (counted in the total only).
+             agingCount = 'UNTIL' (the report's Count option, Days Until Due) mirrors every bucket forward from today:
+             Current = date <= today + S0 (everything past the date too); period k = date BETWEEN today + (S(k-1) + 1)
+             AND today + Sk; Remaining = date > today + S4. Any other agingCount is Days Past Due. -->
+        <!-- CURRENT: up to the Current days past the date (Days Past Due), or past and up to the Current days ahead (Days Until Due) -->
         <alias name="currentDue" type="currency-amount">
             <case>
                 <when expression="${
-              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &gt;= ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0)) + ' DAYS)' + ')' :
-              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' &gt;= ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0)) + ', CURRENT_DATE)' + ')' :
-              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &gt;= ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0)) + ')' + ')'
+              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &lt;= ' : ' &gt;= ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0)) + ' DAYS)' + ')' :
+              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + (agingCount == 'UNTIL' ? ' &lt;= ' : ' &gt;= ') + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + ((currentBucket ?: 0)) + ', CURRENT_DATE)' + ')' :
+              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &lt;= ' : ' &gt;= ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0)) + ')' + ')'
             }">
                     <complex-alias expression="INV.UNPAID_TOTAL"/>
                 </when>
                 <else><complex-alias expression="0"/></else>
             </case>
         </alias>
-        <!-- PERIOD 1: Current+1 .. Current+bucket1 days past the date -->
+        <!-- PERIOD 1: Current+1 .. Current+bucket1 days past, or ahead of, the date -->
         <alias name="period1" type="currency-amount">
             <case>
                 <when expression="${
-              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0)) + 1) + ' DAYS)' + ')' :
-              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0)) + 1) + ', CURRENT_DATE)' + ')' :
-              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0)) + 1) + ')' + ')'
+              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0)) : (((currentBucket ?: 0)) + 1)) + ' DAYS)' + ')' :
+              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0)) : (((currentBucket ?: 0)) + 1)) + ', CURRENT_DATE)' + ')' :
+              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0)) : (((currentBucket ?: 0)) + 1)) + ')' + ')'
             }">
                     <complex-alias expression="INV.UNPAID_TOTAL"/>
                 </when>
                 <else><complex-alias expression="0"/></else>
             </case>
         </alias>
-        <!-- PERIOD 2: next bucket2 days past -->
+        <!-- PERIOD 2: the next bucket2 days -->
         <alias name="period2" type="currency-amount">
             <case>
                 <when expression="${
-              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) + ' DAYS)' + ')' :
-              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) + ', CURRENT_DATE)' + ')' :
-              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) + ')' + ')'
+              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1)) + ' DAYS)' + ')' :
+              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1)) + ', CURRENT_DATE)' + ')' :
+              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0)) + 1)) + ')' + ')'
             }">
                     <complex-alias expression="INV.UNPAID_TOTAL"/>
                 </when>
                 <else><complex-alias expression="0"/></else>
             </case>
         </alias>
-        <!-- PERIOD 3: next bucket3 days past -->
+        <!-- PERIOD 3: the next bucket3 days -->
         <alias name="period3" type="currency-amount">
             <case>
                 <when expression="${
-              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) + ' DAYS)' + ')' :
-              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) + ', CURRENT_DATE)' + ')' :
-              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) + ')' + ')'
+              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1)) + ' DAYS)' + ')' :
+              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1)) + ', CURRENT_DATE)' + ')' :
+              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0)) + 1)) + ')' + ')'
             }">
                     <complex-alias expression="INV.UNPAID_TOTAL"/>
                 </when>
                 <else><complex-alias expression="0"/></else>
             </case>
         </alias>
-        <!-- PERIOD 4: next bucket4 days past -->
+        <!-- PERIOD 4: the next bucket4 days -->
         <alias name="period4" type="currency-amount">
             <case>
                 <when expression="${
-              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ' DAYS)' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) + ' DAYS)' + ')' :
-              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, -' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) + ', CURRENT_DATE)' + ')' :
-              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ')' + ' AND ' + '(CURRENT_DATE - ' + (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) + ')' + ')'
+              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0))) + ' DAYS)' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1)) + ' DAYS)' + ')' :
+              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' BETWEEN ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0))) + ', CURRENT_DATE)' + ' AND ' + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1)) + ', CURRENT_DATE)' + ')' :
+              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' BETWEEN ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1) : ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0))) + ')' + ' AND ' + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + (agingCount == 'UNTIL' ? ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) : (((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0)) + 1)) + ')' + ')'
             }">
                     <complex-alias expression="INV.UNPAID_TOTAL"/>
                 </when>
                 <else><complex-alias expression="0"/></else>
             </case>
         </alias>
-        <!-- REMAINING: older than every bucket -->
+        <!-- REMAINING: beyond every bucket (older, or further ahead) -->
         <alias name="periodRemaining" type="currency-amount">
             <case>
                 <when expression="${
-              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &lt; ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ' DAYS)' + ')' :
-              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + ' &lt; ' + 'DATEADD(DAY, -' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ', CURRENT_DATE)' + ')' :
-              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + ' &lt; ' + '(CURRENT_DATE - ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ')' + ')'
+              dbConfName == 'db2i' ? '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &gt; ' : ' &lt; ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ' DAYS)' + ')' :
+              dbConfName == 'h2' ? '(' + 'CAST(INV.' + (dateField ?: 'DUE_DATE') + ' AS DATE)' + (agingCount == 'UNTIL' ? ' &gt; ' : ' &lt; ') + 'DATEADD(DAY, ' + (agingCount == 'UNTIL' ? '' : '-') + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ', CURRENT_DATE)' + ')' :
+              '(' + 'DATE(INV.' + (dateField ?: 'DUE_DATE') + ')' + (agingCount == 'UNTIL' ? ' &gt; ' : ' &lt; ') + '(CURRENT_DATE ' + (agingCount == 'UNTIL' ? '+' : '-') + ' ' + ((currentBucket ?: 0) + (bucket1 ?: 0) + (bucket2 ?: 0) + (bucket3 ?: 0) + (bucket4 ?: 0)) + ')' + ')'
             }">
                     <complex-alias expression="INV.UNPAID_TOTAL"/>
                 </when>
