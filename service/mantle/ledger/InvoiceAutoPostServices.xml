@@ -127,10 +127,11 @@ along with this software (see the LICENSE.md file). If not, see
             <!-- keep track of if we should put in the error journal or post -->
             <set field="useErrorJournal" from="false"/>
 
-            <!-- SSS (card #1200, Account Pool Overhaul, sweep 1): a receivable sales invoice credits every revenue line to
+            <!-- SSS (card #1200, Account Pool Overhaul, sweep 1): a receivable sales invoice credits every fruit line to
                  the organization's Unassigned Revenue account at its net (its amount less the growers' absorbed charge
                  shares weighed on it) and each absorbed (chargeCustomer='N') charge to its expense account for the
-                 growers' share; A/R is unchanged. The aspen plan says which lines and how much; it errors (rolling the post
+                 growers' share; a non-fruit (charge) line keeps the standard credit to its own account (card #1408); A/R
+                 is unchanged. The aspen plan says which lines and how much; it errors (rolling the post
                  back) only on what it cannot post. Only the from-party (receivable) side of an InvoiceSales invoice; every
                  other invoice (AP, payroll, credit memos) and the to-party side post exactly as before. -->
             <set field="sweepPlan" from="null"/>
@@ -362,9 +363,9 @@ along with this software (see the LICENSE.md file). If not, see
 
                         <if condition="!itemGlAccountId"><set field="useErrorJournal" from="true"/></if>
 
-                        <!-- SSS (card #1200, sweep 1): a revenue line credits Unassigned Revenue at its net instead of its
-                             revenue account (a negative net debits it, a zero net posts nothing); sales tax, fixed-asset sales
-                             and every non-sales invoice keep the standard entry -->
+                        <!-- SSS (card #1200, sweep 1): a fruit line credits Unassigned Revenue at its net instead of its
+                             revenue account (a negative net debits it, a zero net posts nothing); charge lines (card #1408),
+                             sales tax, fixed-asset sales and every non-sales invoice keep the standard entry -->
                         <set field="sweepLineAbsorbed" from="(sweepPlan != null &amp;&amp; sweepPlan.sweptLineSeqIdList.contains(invoiceItem.invoiceItemSeqId)) ?
                                 ((sweepPlan.lineAbsorbedMap?.get(invoiceItem.invoiceItemSeqId) ?: 0.0) as BigDecimal) : null"/>
                         <if condition="sweepLineAbsorbed != null"><then>
