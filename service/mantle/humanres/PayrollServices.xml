@@ -684,7 +684,8 @@ along with this software (see the LICENSE.md file). If not, see
                 <if condition="partialFrom || partialThru">
                     <if condition="partialFrom"><set field="partialFromDate" from="new java.sql.Date(partialFrom.time)"/>
                         <else><set field="partialFromDate" from="timePeriod.fromDate"/></else></if>
-                    <if condition="partialThru"><set field="partialThruDate" from="new java.sql.Date(partialThru.time+24*60*60*1000-1)"/>
+                    <!-- the end of the last day employed, whatever time of that day thruDate has (it may be its last millisecond) -->
+                    <if condition="partialThru"><set field="partialThruDate" from="new java.sql.Date(java.time.Instant.ofEpochMilli(partialThru.time).atZone(java.time.ZoneId.systemDefault()).toLocalDate().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() - 1)"/>
                         <else><set field="partialThruDate" from="timePeriod.thruDate"/></else></if>
                     <!-- TODO: this is messy, consider working days, etc? -->
                     <!-- for now do a simple ratio of milliseconds -->
