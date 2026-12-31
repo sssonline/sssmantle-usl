@@ -17,7 +17,7 @@ along with this software (see the LICENSE.md file). If not, see
     <service verb="get" noun="StatementPrintInfo">
         <in-parameters>
             <parameter name="finAccountId" required="true"/>
-            <parameter name="year"/>
+            <parameter name="year"><description>With no month, the whole year. With neither, the full history.</description></parameter>
             <parameter name="month"/>
             <parameter name="fromDate" type="Timestamp"/>
             <parameter name="thruDate" type="Timestamp"/>
@@ -32,6 +32,7 @@ along with this software (see the LICENSE.md file). If not, see
             <parameter name="thruDate" type="Timestamp"/>
             <parameter name="beginningBalance" type="BigDecimal"/>
             <parameter name="endingBalance" type="BigDecimal"/>
+            <parameter name="balanceByTransId" type="Map"><description>The balance after each transaction, by finAccountTransId</description></parameter>
         </out-parameters>
         <actions>
             <entity-find-one entity-name="mantle.account.financial.FinancialAccount" value-field="financialAccount"/>
@@ -40,29 +41,48 @@ along with this software (see the LICENSE.md file). If not, see
             <entity-find-one entity-name="mantle.party.PartyDetail" value-field="organizationDetail">
                 <field-map field-name="partyId" from="financialAccount.organizationPartyId"/></entity-find-one>
 
-            <script><![CDATA[
-                if (fromDate == null && thruDate == null && year && month) {
-                    fromCal = ec.l10n.parseDateTime("${year}-${month}-01 00:00:00", "yyyy-MM-dd HH:mm:ss")
-                    thruCal = fromCal.clone()
-                    thruCal.add(Calendar.MONTH, 1)
-                    thruCal.add(Calendar.SECOND, -1)
+            <if condition="financialAccount == null"><return error="true" message="Financial account not found with ID ${finAccountId}"/></if>
 
-                    fromDate = new Timestamp(fromCal.getTimeInMillis())
-                    thruDate = new Timestamp(thruCal.getTimeInMillis())
+            <!-- a month, or a whole year when no month is given; neither is the full history. The period starts and ends at the
+                 server's midnight because dates print as the server's day for every user (L10nFacade.format): read in the
+                 user's time zone, a user east of the server got a From date a day early and late-evening entries in the wrong month -->
+            <script><![CDATA[
+                beforeDate = null
+                if (fromDate == null && thruDate == null && year) {
+                    java.time.LocalDate periodStart = java.time.LocalDate.of(year as int, (month ?: '1') as int, 1)
+                    java.time.LocalDate nextStart = month ? periodStart.plusMonths(1) : periodStart.plusYears(1)
+                    fromDate = Timestamp.valueOf(periodStart.atStartOfDay())
+                    // transactions are selected up to the start of the next period; the date shown is its last day
+                    beforeDate = Timestamp.valueOf(nextStart.atStartOfDay())
+                    thruDate = Timestamp.valueOf(nextStart.atStartOfDay().minusSeconds(1))
                 }
             ]]></script>
 
             <entity-find entity-name="mantle.account.financial.FinancialAccountTrans" list="financialAccountTransList">
                 <econdition field-name="finAccountId"/>
                 <econdition field-name="transactionDate" operator="greater-equals" from="fromDate" ignore-if-empty="true"/>
-                <econdition field-name="transactionDate" operator="less-equals" from="thruDate" ignore-if-empty="true"/>
-                <order-by field-name="transactionDate"/>
+                <econdition field-name="transactionDate" operator="less" from="beforeDate" ignore-if-empty="true"/>
+                <econdition field-name="transactionDate" operator="less-equals" from="thruDate" ignore="beforeDate != null || thruDate == null"/>
+                <order-by field-name="transactionDate,finAccountTransId"/>
             </entity-find>
 
-            <set field="firstTrans" from="financialAccountTransList ? financialAccountTransList.first() : null"/>
-            <set field="beginningBalance" from="(firstTrans?.get('postBalance') ?: 0) - (firstTrans?.get('amount') ?: 0)"/>
-            <set field="lastTrans" from="financialAccountTransList ? financialAccountTransList.last() : null"/>
-            <set field="endingBalance" from="lastTrans?.get('postBalance') ?: 0"/>
+            <!-- #1549: the balances are added up from the amounts in the order printed. The stored postBalance is stamped in the
+                 order rows were entered, so a backdated row made the statement's balances wrong. -->
+            <set field="beginningBalance" from="0.0"/>
+            <if condition="fromDate != null">
+                <entity-find entity-name="mantle.account.financial.FinancialAccountTrans" list="earlierTransList">
+                    <econdition field-name="finAccountId"/>
+                    <econdition field-name="transactionDate" operator="less" from="fromDate"/>
+                    <select-field field-name="finAccountTransId,amount"/>
+                </entity-find>
+                <set field="beginningBalance" from="(earlierTransList.sum({ it.amount ?: 0.0 }) ?: 0.0) as BigDecimal"/>
+            </if>
+            <set field="balanceByTransId" from="[:]"/>
+            <set field="endingBalance" from="beginningBalance"/>
+            <iterate list="financialAccountTransList" entry="statementTrans">
+                <set field="endingBalance" from="endingBalance + (statementTrans.amount ?: 0.0)"/>
+                <script>balanceByTransId.put(statementTrans.finAccountTransId, endingBalance)</script>
+            </iterate>
         </actions>
     </service>
 
@@ -525,6 +545,27 @@ along with this software (see the LICENSE.md file). If not, see
     <!-- Payment and Invoice Transaction Services -->
     <!-- ======================================== -->
 
+    <service verb="get" noun="FinancialAccountMoveProblem">
+        <description>Why money can't be paid out of (isWithdrawal) or paid into a FinancialAccount because of its status, or null
+            when it can (#1523): a Manually Frozen account pays nothing out but takes deposits, a Cancelled account does neither.
+            For money a person moves: disburse, replenish, and delivery of a payment. deposit# and withdraw# don't check it, so
+            automatic postings (accruals, settlement credits) and reversals still reach the account.</description>
+        <in-parameters>
+            <parameter name="finAccountId" required="true"/>
+            <parameter name="isWithdrawal" type="Boolean" default="true"/>
+        </in-parameters>
+        <out-parameters><parameter name="problem"/></out-parameters>
+        <actions>
+            <entity-find-one entity-name="mantle.account.financial.FinancialAccount" value-field="moveAccount" cache="false"/>
+            <if condition="moveAccount == null"><set field="problem" value="Financial account ${finAccountId} was not found."/><return/></if>
+            <if condition="moveAccount.statusId == 'FaCancelled' || (isWithdrawal &amp;&amp; moveAccount.statusId == 'FaManFrozen')">
+                <entity-find-one entity-name="moqui.basic.StatusItem" value-field="moveStatus" cache="true">
+                    <field-map field-name="statusId" from="moveAccount.statusId"/></entity-find-one>
+                <set field="problem" value="Account ${ec.resource.expand('FinancialAccountNameTemplate', '', moveAccount)} is ${moveStatus?.description ?: moveAccount.statusId}, so money can't be ${isWithdrawal ? 'paid out of' : 'deposited to'} it."/>
+            </if>
+        </actions>
+    </service>
+
     <service verb="disburse" noun="FinancialAccount">
         <description>
             Disburse (withdraw) funds from a FinancialAccount through a Payment which will be in the Promised status (will need to be Delivered to post).
@@ -547,6 +588,10 @@ along with this software (see the LICENSE.md file). If not, see
         </out-parameters>
         <actions>
             <entity-find-one entity-name="mantle.account.financial.FinancialAccount" value-field="financialAccount" for-update="true"/>
+            <!-- #1523: refused before the Payment is created -->
+            <service-call name="mantle.account.FinancialAccountServices.get#FinancialAccountMoveProblem" out-map="moveOut" out-map-add-to-existing="false"
+                    in-map="[finAccountId:finAccountId, isWithdrawal:true]"/>
+            <if condition="moveOut.problem"><return error="true" message="${moveOut.problem}"/></if>
 
             <!-- create Payment first (then update after with finAccountTransId, because FinancialAccountTrans is create-only/immutable) -->
             <service-call name="mantle.account.PaymentServices.create#Payment" out-map="context"
@@ -586,6 +631,10 @@ along with this software (see the LICENSE.md file). If not, see
         </out-parameters>
         <actions>
             <entity-find-one entity-name="mantle.account.financial.FinancialAccount" value-field="financialAccount" for-update="true"/>
+            <!-- #1523: refused before the Payment is created -->
+            <service-call name="mantle.account.FinancialAccountServices.get#FinancialAccountMoveProblem" out-map="moveOut" out-map-add-to-existing="false"
+                    in-map="[finAccountId:finAccountId, isWithdrawal:false]"/>
+            <if condition="moveOut.problem"><return error="true" message="${moveOut.problem}"/></if>
 
             <!-- create Payment first (then update after with finAccountTransId, because FinancialAccountTrans is create-only/immutable) -->
             <service-call name="mantle.account.PaymentServices.create#Payment" out-map="context"
@@ -742,6 +791,11 @@ along with this software (see the LICENSE.md file). If not, see
                 <set field="amount" from="-amount"/>
             </if>
 
+            <!-- #1523: whatever path delivers the payment, a frozen or cancelled account refuses it -->
+            <service-call name="mantle.account.FinancialAccountServices.get#FinancialAccountMoveProblem" out-map="moveOut" out-map-add-to-existing="false"
+                    in-map="[finAccountId:finAccountId, isWithdrawal:!isDeposit]"/>
+            <if condition="moveOut.problem"><return error="true" message="Payment ${payment.paymentRefNum ?: paymentId} can't be delivered. ${moveOut.problem}"/></if>
+
             <if condition="isDeposit"><then>
                 <service-call name="mantle.account.FinancialAccountServices.deposit#FinancialAccount" out-map="txOut"
                         in-map="[finAccountId:finAccountId, amount:amount, transactionDate:payment.effectiveDate,
@@ -750,6 +804,10 @@ along with this software (see the LICENSE.md file). If not, see
                 <service-call name="mantle.account.FinancialAccountServices.withdraw#FinancialAccount" out-map="txOut"
                         in-map="[finAccountId:finAccountId, amount:amount, transactionDate:payment.effectiveDate,
                             paymentId:paymentId, reasonEnumId:(reasonEnumId ?: 'FatrDisbursement')]"/>
+                <!-- #1522: withdraw# answers insufficient funds with a response code, not an error; without this the payment
+                     was delivered with no withdrawal behind it -->
+                <if condition="txOut.responseCode != 'success'">
+                    <return error="true" message="Payment ${payment.paymentRefNum ?: paymentId} can't be delivered from account ${ec.resource.expand('FinancialAccountNameTemplate', '', financialAccount)}. ${txOut.responseMessage ?: ''}"/></if>
             </else></if>
 
             <set field="finAccountTransId" from="txOut.finAccountTransId"/>
